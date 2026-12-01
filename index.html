@@ -291,7 +291,7 @@
     <button class="tab-btn" onclick="switchTab('setoran', this)">🏃 Input Setoran</button>
     <button class="tab-btn" onclick="switchTab('berat', this)">⚖️ Berat Badan</button>
     <button class="tab-btn" onclick="switchTab('kuis', this)">🧠 Kuis Silat</button>
-  <button class="tab-btn" onclick="switchTab('aturan', this)">🚨 Pelanggaran & Aturan</button>
+    <button class="tab-btn" onclick="switchTab('aturan', this)">🚨 Pelanggaran & Aturan</button>
   </nav>
 
   <div class="container">
@@ -640,6 +640,15 @@
           <input type="number" id="inputBerat" step="0.1" placeholder="Contoh: 53.5">
         </div>
         <button class="btn btn-blue" onclick="simpanBerat()">Simpan Berat Badan</button>
+
+        <!-- KOTAK PEMBERITAHUAN PERUBAHAN BERAT BADAN -->
+        <div id="notifPerubahanBerat" style="display: none; margin-top: 16px; padding: 14px 16px; border-radius: 12px; border: 1.5px solid var(--gold); background: rgba(6, 10, 23, 0.88); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px;">
+            <div style="font-weight: 800; color: var(--gold-light); font-size: 0.95rem;">🔔 Pemberitahuan Perubahan Berat Badan</div>
+            <button onclick="document.getElementById('notifPerubahanBerat').style.display='none'" style="background: transparent; border: none; color: #94a3b8; font-weight: bold; cursor: pointer; font-size: 0.9rem;">✕</button>
+          </div>
+          <div id="isiNotifBerat" style="font-size: 0.85rem; color: #e2e8f0; line-height: 1.55;"></div>
+        </div>
       </div>
     </div>
 
@@ -894,8 +903,9 @@
         </div>
       </div>
     </div>
+  </div>
 
-    <!-- MODAL GRAFIK DETAIL -->
+  <!-- MODAL GRAFIK DETAIL -->
   <div class="modal" id="modalGrafik">
     <div class="modal-content">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom: 1px solid var(--border-gold); padding-bottom: 10px;">
@@ -1515,17 +1525,72 @@
 
     function simpanBerat() {
       const id = parseInt(document.getElementById('selectAtletBerat').value);
-      const berat = parseFloat(document.getElementById('inputBerat').value);
-      if (isNaN(berat) || berat < 20 || berat > 150) { alert("Masukkan berat badan valid!"); return; }
+      const beratBaru = parseFloat(document.getElementById('inputBerat').value);
+      if (isNaN(beratBaru) || beratBaru < 20 || beratBaru > 150) { alert("Masukkan berat badan valid!"); return; }
 
+      const atlet = INITIAL_ATHLETES.find(a => a.id === id);
       if (!window.appData[id]) {
         window.appData[id] = { mingguan: [0,0,0,0], ramadhan: [0,0,0,0], berat: null, riwayat: [] };
       }
-      window.appData[id].berat = berat;
+
+      const beratLama = window.appData[id].berat;
+      window.appData[id].berat = beratBaru;
 
       window.simpanKeCloud(window.appData);
+      if (typeof renderAtletCards === 'function') renderAtletCards();
+      if (typeof renderTabelBerat === 'function') renderTabelBerat();
+      if (typeof updateFisikPreview === 'function') updateFisikPreview();
       document.getElementById('inputBerat').value = '';
-      alert("Berat badan berhasil diperbarui!");
+
+      // Hitung perubahan berat badan & status kelas tanding
+      let teksPerubahan = "";
+      let badgePerubahan = "";
+      if (beratLama === null || beratLama === undefined) {
+        teksPerubahan = `Berat awal tercatat: <strong>${beratBaru.toFixed(1)} kg</strong> (sebelumnya belum ada data berat badan).`;
+        badgePerubahan = `<span class="badge badge-lapis2">Data Awal</span>`;
+      } else {
+        const selisih = beratBaru - beratLama;
+        const absSelisih = Math.abs(selisih).toFixed(1);
+        if (selisih > 0.001) {
+          teksPerubahan = `Dari <strong>${Number(beratLama).toFixed(1)} kg</strong> menjadi <strong>${beratBaru.toFixed(1)} kg</strong> (<strong>Naik +${absSelisih} kg</strong>).`;
+          badgePerubahan = `<span class="badge badge-warn">▲ Naik +${absSelisih} kg</span>`;
+        } else if (selisih < -0.001) {
+          teksPerubahan = `Dari <strong>${Number(beratLama).toFixed(1)} kg</strong> menjadi <strong>${beratBaru.toFixed(1)} kg</strong> (<strong>Turun -${absSelisih} kg</strong>).`;
+          badgePerubahan = `<span class="badge badge-ok">▼ Turun -${absSelisih} kg</span>`;
+        } else {
+          teksPerubahan = `Tetap di <strong>${beratBaru.toFixed(1)} kg</strong> (perubahan <strong>0.0 kg</strong> dari sebelumnya ${Number(beratLama).toFixed(1)} kg).`;
+          badgePerubahan = `<span class="badge badge-lapis1">● Tetap (0.0 kg)</span>`;
+        }
+      }
+
+      let statusKelasText = "";
+      if (atlet) {
+        if (atlet.kelas === "Tunggal") {
+          statusKelasText = `<span class="badge badge-ok">Kategori Seni</span>`;
+        } else if (BATAS_KELAS[atlet.kategori] && BATAS_KELAS[atlet.kategori][atlet.kelas]) {
+          const [min, max] = BATAS_KELAS[atlet.kategori][atlet.kelas];
+          if (beratBaru >= min && beratBaru <= max) {
+            statusKelasText = `<span class="badge badge-ok">Ideal (${getRangeText(atlet)})</span>`;
+          } else if (beratBaru < min) {
+            statusKelasText = `<span class="badge badge-warn">Kurang ${(min - beratBaru).toFixed(1)} kg (Target: ${getRangeText(atlet)})</span>`;
+          } else {
+            statusKelasText = `<span class="badge badge-over">Over ${(beratBaru - max).toFixed(1)} kg (Target: ${getRangeText(atlet)})</span>`;
+          }
+        }
+      }
+
+      const notifBox = document.getElementById('notifPerubahanBerat');
+      const isiNotif = document.getElementById('isiNotifBerat');
+      isiNotif.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">
+          <div><strong style="color: #ffffff;">${atlet ? atlet.nama : 'Atlet'}</strong> <span style="color: var(--text-muted);">(${atlet ? `${atlet.tim} • Kelas ${atlet.kelas} ${atlet.kategori}` : ''})</span></div>
+          <div>${badgePerubahan}</div>
+        </div>
+        <div>${teksPerubahan}</div>
+        ${statusKelasText ? `<div style="margin-top: 6px;">Status Kelas Tanding: ${statusKelasText}</div>` : ''}
+      `;
+      notifBox.style.display = 'block';
+      notifBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
     function hapusRiwayat(atletId, index) {
@@ -1623,7 +1688,6 @@
 
     function tutupModal() { document.getElementById('modalGrafik').classList.remove('open'); }
   </script>
-
 
   <script>
     const BANK_SOAL_SILAT = [
